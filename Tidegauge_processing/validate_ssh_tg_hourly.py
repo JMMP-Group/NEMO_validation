@@ -20,6 +20,11 @@ import scipy.signal as signal
 import os
 import glob
 from dask.diagnostics import ProgressBar
+import cartopy.crs as ccrs
+from cartopy.mpl.ticker import LatitudeFormatter, LongitudeFormatter
+import cartopy.feature as cfeature
+import matplotlib
+matplotlib.rcParams.update({'font.size': 8})
 
 def write_ds_to_file(ds, fn, **kwargs):
     ''' 
@@ -191,8 +196,6 @@ def analyse_ssh(fn_ext, fn_out, thresholds = np.arange(-.4, 2, 0.1),
     tganalysis = coast.TidegaugeAnalysis()
 
     # Subtract means from all time series
-    print(ds_ssh.dataset)
-    print(ds_ssh.dataset.mean(dim="t_dim"))
     ds = tganalysis.demean_timeseries(ds_ssh.dataset)
 
     # Harmonic analysis
@@ -201,6 +204,7 @@ def analyse_ssh(fn_ext, fn_out, thresholds = np.arange(-.4, 2, 0.1),
 
     for pp in range(n_port):
         # save constituents (name + amp/pha)
+        print ("ha_obs[pp].name", ha_obs[pp])
         a_dict_obs = dict(zip(ha_obs[pp].name, ha_obs[pp].A))
         a_dict_mod = dict(zip(ha_mod[pp].name, ha_mod[pp].A))
         g_dict_obs = dict(zip(ha_obs[pp].name, ha_obs[pp].g))
@@ -885,6 +889,15 @@ class plot_taylor_tide():
         n_cfgs = len(fn_ssh_hourly_stats)
 
         stats = [xr.open_dataset(fn ,engine="netcdf4") for fn in fn_ssh_hourly_stats]
+        stats[0] = stats[0].set_index(id_dim=["longitude","latitude"])
+        stats[1] = stats[1].set_index(id_dim=["longitude","latitude"])
+        stats[0] = stats[0].swap_dims({"t_dim":"time"})
+        stats[1] = stats[1].swap_dims({"t_dim":"time"})
+        stats[0] = stats[0].drop_duplicates("id_dim")
+        stats[1] = stats[1].drop_duplicates("id_dim")
+        stats[0], stats[1] = xr.align(stats[0], stats[1], join="inner")
+        stats[0] = stats[0].swap_dims({"time":"t_dim"})
+        stats[1] = stats[1].swap_dims({"time":"t_dim"})
 
         #stats = xr.open_dataset(fn_ssh_hourly_stats, engine="netcdf4")
 
@@ -1222,7 +1235,6 @@ class plot_single_cfg():
         plt.legend()
         fn = "thresh_time_{0}{1}".format(run_name, file_type)
         f.savefig(os.path.join(dn_out, fn))
-        plt.show()
         plt.close('all')
 
 
@@ -1235,7 +1247,6 @@ class plot_single_cfg():
         plt.legend()
         fn = "thresh_int_{0}{1}".format(run_name, file_type)
         f.savefig(os.path.join(dn_out, fn))
-        plt.show()
         plt.close('all')
 
 
@@ -1341,6 +1352,17 @@ class plot_stats_ssh_hourly_compare_cfgs():
     
         stats1 = xr.open_dataset(fn_ssh_hourly_stats1)
         stats2 = xr.open_dataset(fn_ssh_hourly_stats2)
+
+        stats1 = stats1.set_index(id_dim=["longitude","latitude"])
+        stats2 = stats2.set_index(id_dim=["longitude","latitude"])
+        stats1 = stats1.swap_dims({"t_dim":"time"})
+        stats2 = stats2.swap_dims({"t_dim":"time"})
+        stats1 = stats1.drop_duplicates("id_dim")
+        stats2 = stats2.drop_duplicates("id_dim")
+        stats1, stats2 = xr.align(stats1, stats2, join="inner")
+        stats1 = stats1.swap_dims({"time":"t_dim"})
+        stats2 = stats2.swap_dims({"time":"t_dim"})
+
        
         lonmax = np.max((stats1.longitude + 180)%360 - 180)  # centre around lon=0
         lonmin = np.min((stats1.longitude + 180)%360 - 180)  # centre around lon=0
@@ -1411,19 +1433,33 @@ class plot_stats_ssh_hourly_compare_cfgs():
             f.savefig(os.path.join(dn_out, fn))
             plt.close('all')
             
-            if(0):
+            if(1):
                 # PHASE MAP
                 f,a = pu.create_geo_axes(lonbounds, latbounds)
-                sca = a.scatter(stats1.longitude, stats1.latitude, c=stats.g_err[:,cc],
+                sca = a.scatter(stats1.longitude, stats1.latitude, c=stats1.g_err[:,cc],
                                 vmin=-15, vmax=15,
                           edgecolors='k', linewidths=.5, zorder=100, cmap='seismic')
                 f.colorbar(sca)
-                a.set_title('Phase Error (deg) | {1} - Obs | {0}'.format(constit[cc], run_name), fontsize=9)
-                fn = "ssh_hourly_pha_err_{0}_{1}{2}".format(constit[cc],run_name,file_type)
+                a.set_title('Phase Error (deg) | {1} - Obs | {0}'.format(constit[cc], run_name1), fontsize=9)
+                fn = "ssh_hourly_pha_err_{0}_{1}{2}".format(constit[cc],run_name1,file_type)
                 f.savefig(os.path.join(dn_out, fn))
                 plt.close('all')
             else:
                 if cc == 0: print(f"Diff of phase maps not plotted")
+
+            if(1):
+                # PHASE MAP DIFF of ABS
+                f,a = pu.create_geo_axes(lonbounds, latbounds)
+                sca = a.scatter(stats1.longitude, stats1.latitude, c=np.abs(stats2.g_err[:,cc]) - np.abs(stats1.g_err[:,cc]),
+                                vmin=-15, vmax=15,
+                          edgecolors='k', linewidths=.5, zorder=100, cmap='RdBu')
+                f.colorbar(sca)
+                a.set_title('Phase Error (deg). Abs diff | {2} - {1} | {0}'.format(constit[cc], run_name1, run_name2), fontsize=9)
+                fn = "ssh_hourly_pha_err_diffabs_{0}_{2}-{1}{3}".format(constit[cc],run_name1, run_name2,file_type)
+                f.savefig(os.path.join(dn_out, fn))
+                plt.close('all')
+            else:
+                if cc == 0: print(f"Diff of abs err phase maps not plotted")
 
             if(0):
                 ### CLIM VAR ERROR
@@ -1433,12 +1469,12 @@ class plot_stats_ssh_hourly_compare_cfgs():
                 n_m = len(m_ind)
                 for mm in range(0,n_m):
                     f,a = pu.create_geo_axes(lonbounds, latbounds)
-                    sca = a.scatter(stats.longitude, stats.latitude, c=stats.ntr_mod_clim_var[:,m_ind[mm]] - stats.ntr_obs_clim_var[:,m_ind[mm]],
+                    sca = a.scatter(stats1.longitude, stats1.latitude, c=stats1.ntr_mod_clim_var[:,m_ind[mm]] - stats1.ntr_obs_clim_var[:,m_ind[mm]],
                                     vmin=-.05, vmax=.05,
                               edgecolors='k', linewidths=.5, zorder=100, cmap='seismic')
                     f.colorbar(sca)
-                    a.set_title('Climatological Variance Error | {1} | var({0}) - var(Obs)'.format(run_name, m_str[mm]), fontsize=9)
-                    fn = "ssh_hourly_clim_var_error_{0}_{1}{2}".format(m_str[mm],run_name,file_type)
+                    a.set_title('Climatological Variance Error | {1} | var({0}) - var(Obs)'.format(run_name1, m_str[mm]), fontsize=9)
+                    fn = "ssh_hourly_clim_var_error_{0}_{1}{2}".format(m_str[mm],run_name1,file_type)
                     f.savefig(os.path.join(dn_out, fn))
                     plt.close('all')
             else:
@@ -1446,13 +1482,175 @@ class plot_stats_ssh_hourly_compare_cfgs():
         
         if(0):
             ### FITTED SCATTER PLOTS
-            f,a = pu.scatter_with_fit(stats.skew_mod, stats.skew_obs)
-            a.set_title('Skew Surge Comparison | {0}'.format(run_name), fontsize=9)
-            a.set_xlabel("{0} SSH st. dev (m)".format(run_name))
+            f,a = pu.scatter_with_fit(stats1.skew_mod, stats1.skew_obs)
+            a.set_title('Skew Surge Comparison | {0}'.format(run_name1), fontsize=9)
+            a.set_xlabel("{0} SSH st. dev (m)".format(run_name1))
             a.set_ylabel("PSMSL SSH st. dev (m)")
-            fn = "ssh_hourly_skew_scatter_{0}{1}".format(run_name, file_type)
+            fn = "ssh_hourly_skew_scatter_{0}{1}".format(run_name1, file_type)
             f.savefig(os.path.join(dn_out, fn))
             plt.close('all')
         else:
             print(f"Diff of scatter skew not plotted")
         return
+
+def align_port_numbers(s0 ,s1):
+
+    s0 = s0.set_index(id_dim=["longitude","latitude"])
+    s1 = s1.set_index(id_dim=["longitude","latitude"])
+    s0 = s0.swap_dims({"t_dim":"time"})
+    s1 = s1.swap_dims({"t_dim":"time"})
+    s0 = s0.drop_duplicates("id_dim")
+    s1 = s1.drop_duplicates("id_dim")
+    s0, s1 = xr.align(s0, s1, join="inner")
+    s0 = s0.swap_dims({"time":"t_dim"})
+    s1 = s1.swap_dims({"time":"t_dim"})
+
+    return s0, s1
+
+       
+def plot_phase_and_amplitude_grid(fn_domain,
+                                  fn_ssh_hourly_stats1,
+                                  fn_ssh_hourly_stats2,
+                                  dn_out, 
+                                  run_name1,
+                                  run_name2,
+                                  file_type='.png',
+                                  var="a_err"):
+    """ plot tidal constituents on a subplot grid """
+
+    if var == "a_err":
+        var_nam="Amplitude"
+        units="m"
+        vmin, vmax = -0.05, 0.05
+    elif var == "g_err":
+        var_nam="Phase"
+        units=r"$^{\circ}$"
+        vmin, vmax = -15, 15 
+
+    stats1 = xr.open_dataset(fn_ssh_hourly_stats1, chunks={})
+    stats2 = xr.open_dataset(fn_ssh_hourly_stats2, chunks={})
+
+    stats1, stats2 = align_port_numbers(stats1 ,stats2)
+
+    # get domain cfg
+    domcfg = xr.open_dataset(fn_domain, chunks="auto").squeeze()
+
+    # set projection
+    mid_lat = np.mean([44,domcfg.nav_lat.max().values])
+    mid_lon = -2.6
+    proj=ccrs.EquidistantConic(central_latitude=mid_lat,
+      standard_parallels=(44,domcfg.nav_lat.max().values),
+      central_longitude=mid_lon) 
+    plt_proj=ccrs.PlateCarree()
+    proj_dict = {"projection": proj}
+
+    # initialise figure
+    fig, axs = plt.subplots(2,4, figsize=(6.5,4.0), subplot_kw=proj_dict)
+    plt.subplots_adjust(left=0.05, right=0.98, top=0.98, bottom=0.25,
+                        hspace=0.01, wspace=0.04)
+
+    def render_constituent(ax, stats0, stats1, cc, vmin, vmax, label):
+    
+        sca = ax.scatter(stats1.longitude, stats1.latitude,
+                 c=np.abs(stats1[var][:,cc])-np.abs(stats0[var][:,cc]),
+                        vmin=vmin, vmax=vmax,
+                        edgecolors="k", linewidths=0.5, zorder=100, s=10,
+                         cmap='RdBu_r', transform=ccrs.PlateCarree())
+        ax.text(0.9,0.05, label, va="bottom", ha="right",
+                transform=ax.transAxes, fontsize=8)
+        return sca
+
+    constit = stats1.constituent.values
+    n_constit = len(constit)
+
+    for cc in range(0,n_constit):
+        p = render_constituent(axs.flatten()[cc], stats1, stats2, cc, 
+                               vmin, vmax, label=constit[cc])
+
+    for ax in axs[:,1:].flatten():
+        ax.set_yticklabels([])
+    for ax in axs[:-1].flatten():
+        ax.set_xticklabels([])
+    for ax in axs[:,0]:
+        ax.set_ylabel("Latitude")
+    for ax in axs[-1]:
+        ax.set_xlabel("Longitude")
+    for ax in axs.flatten():
+        lon0 = -16
+        lon1 = 9.8
+        ax.set_extent([lon0, lon1, 46, 62])
+
+    cbar_ax = fig.add_axes([0.2, 0.12, 
+                            0.6, 0.02])
+
+    cbar = fig.colorbar(p, cax=cbar_ax, orientation='horizontal')
+    cbar.ax.text(0.5, -4.5, 
+    "Difference in Absolute {2} Bias ({3}) | {1} - {0}".format(run_name1,
+                                                               run_name2,
+                                                               var_nam,
+                                                               units),
+                 rotation=0, transform=cbar.ax.transAxes,
+                 va='center', ha='center')
+
+    for i, ax in enumerate(axs.flatten()):
+
+        if i in [0,1,2,3]:
+            b_label=False
+        else:
+            b_label=True
+
+        if i in [1,2,3,5,6,7]:
+            l_label=False
+        else:
+            l_label=True
+
+        add_land_and_gridlines(ax, domcfg, plt_proj, t_label=False,
+                                    r_label=False, b_label=b_label,
+                                    l_label=l_label)
+
+    # AMPLITUDE MAP DIFF of ABS; (abs_err2 - abs_err1)
+    #a.set_title('Amplitude Error (m). Abs diff | {2} - {1} | {0}'.format(constit[cc], run_name1, run_name2), fontsize=9)
+    fn = "ssh_hourly_{3}_err_diffabs_{1}-{0}{2}".format(run_name1,
+                                                        run_name2,
+                                                        file_type,
+                                                        var_nam)
+    plt.savefig(os.path.join(dn_out, fn), dpi=600)
+
+def add_land_and_gridlines(ax, domcfg, plt_proj,
+                           l_label=True, r_label=True,
+                           t_label=True, b_label=True):
+    """ duplicate from Surface_maps/compare_surface_state.py """
+
+    # add land mask
+    landmask = xr.where(domcfg.bottom_level == 0, 1, np.nan)
+    print (landmask)
+    ax.contourf(domcfg.nav_lon, domcfg.nav_lat, landmask, 
+               colors=[plt.cm.Greys(0.2)],
+               transform=plt_proj)
+
+    # format gridlines
+    lon_grid = [-20,-10, 0, 10]
+    lat_grid = [45, 50, 55, 60, 65]
+    gl = ax.gridlines(draw_labels=True, xlocs=lon_grid, ylocs=lat_grid,
+                     color='k', alpha=0.20)
+    gl.xpadding = 2
+    gl.ypadding = 2
+    gl.xlabel_style = {'size': 8}
+    gl.ylabel_style = {'size': 8}
+    
+    gl.bottom_labels = b_label
+    gl.left_labels = l_label
+    gl.right_labels = r_label
+    gl.top_labels = t_label
+
+    plt.draw()
+
+#    # PHASE MAP DIFF of ABS
+#    f,a = pu.create_geo_axes(lonbounds, latbounds)
+#    sca = a.scatter(stats1.longitude, stats1.latitude, c=np.abs(stats2.g_err[:,cc]) - np.abs(stats1.g_err[:,cc]),
+#                    vmin=-15, vmax=15,
+#              edgecolors='k', linewidths=.5, zorder=100, cmap='RdBu')
+#    f.colorbar(sca)
+#    a.set_title('Phase Error (deg). Abs diff | {2} - {1} | {0}'.format(constit[cc], run_name1, run_name2), fontsize=9)
+#    fn = "ssh_hourly_pha_err_diffabs_{0}_{2}-{1}{3}".format(constit[cc],run_name1, run_name2,file_type)
+#    f.savefig(os.path.join(dn_out, fn))

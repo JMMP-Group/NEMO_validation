@@ -1,6 +1,8 @@
 */LOGS/*
 */FIGS/*
+*/Figs/*
 *__pycache__*
 *.egg-info/
 *.nc
 *.png
+*.out

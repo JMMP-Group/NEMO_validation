@@ -2,7 +2,7 @@
 echo "Bash version ${BASH_VERSION}..."
 source config.sh
 
-rm LOGS/OUT* LOGS/*.err LOGS/*.out
+#rm LOGS/OUT* LOGS/*.err LOGS/*.out
 
 for (( port=0; port<$(expr $N_PORTS + 1); port++ ))
 do
