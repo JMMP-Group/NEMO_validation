@@ -7,8 +7,11 @@
 #SBATCH -e LOGS/%A_%a.err
 #SBATCH --time=60:00
 #SBATCH --ntasks=1
+#SBATCH --account=class
+#SBATCH --qos=standard
 module add jaspy
-source activate $CONDA_ENV
+micromamba activate $CONDA_ENV
+#source activate $CONDA_ENV
 
 # pass integer year and month
 python ./pre_process_tg_monthly.py $1 $2 > LOGS/OUT_$1_$2.log

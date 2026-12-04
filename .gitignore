@@ -2,6 +2,7 @@
 */FIGS/*
 */Figs/*
 *__pycache__*
+__pycache__/
 *.egg-info/
 *.nc
 *.png

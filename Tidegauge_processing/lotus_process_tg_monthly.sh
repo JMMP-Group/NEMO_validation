@@ -8,7 +8,8 @@
 #SBATCH --time=60:00
 #SBATCH --ntasks=1
 module add jaspy
-source activate $CONDA_ENV
+micromamba activate $CONDA_ENV
+#source activate $CONDA_ENV
 
 echo $1  # port number
 # pass integer port number
